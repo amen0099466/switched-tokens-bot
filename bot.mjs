@@ -2,7 +2,7 @@ import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const BASE = 'https://panel.switched.cloud';
+const BASE = 'https://accounts.zaleris.com';
 const TOKENS_URL = `${BASE}/tokens`;
 const ARTIFACTS = 'artifacts';
 
@@ -158,7 +158,7 @@ async function login() {
 
   const pageState = await Promise.race([
     page.locator('#login').waitFor({ state: 'visible', timeout: 45000 }).then(() => 'login'),
-    page.locator('.ph-eco-card').first().waitFor({ state: 'visible', timeout: 45000 }).then(() => 'tokens'),
+    page.locator('.alloc-row').first().waitFor({ state: 'visible', timeout: 45000 }).then(() => 'tokens'),
   ]).catch(() => null);
 
   if (pageState === 'tokens') {
@@ -189,11 +189,11 @@ async function login() {
   ]);
 
   for (let i = 0; i < 30; i++) {
-    if (hostIs(page.url(), 'panel.switched.cloud')) break;
+    if (hostIs(page.url(), 'accounts.zaleris.com')) break;
     await page.waitForTimeout(1000);
   }
 
-  if (!hostIs(page.url(), 'panel.switched.cloud')) {
+  if (!hostIs(page.url(), 'accounts.zaleris.com')) {
     await screenshot('login-failed.png');
     throw new Error(`Login did not return to the panel (still at ${page.url()}).`);
   }
@@ -209,7 +209,7 @@ async function loadTokensPage(timeout = 20000) {
 
   try {
     await Promise.race([
-      page.locator('.ph-eco-card').first().waitFor({ state: 'visible', timeout }),
+      page.locator('.alloc-row').first().waitFor({ state: 'visible', timeout }),
       page.locator('#login').waitFor({ state: 'visible', timeout }).then(() => {
         throw new Error('login-page');
       }),
@@ -233,7 +233,7 @@ async function readState() {
     const streakCard = cards.find(
       (card) => card.querySelector('.ph-eco-title')?.textContent.trim() === 'Daily streak',
     );
-    const balance = document.querySelector('.ph-eco-value')?.textContent.trim() || '';
+    const balance = document.querySelector('.balance .stat-v')?.textContent.trim() || document.querySelector('.ph-eco-value')?.textContent.trim() || '';
     const saved = document.body.innerText.match(/([\d.]+) of a Cloud Token saved/i);
     return {
       balance,
@@ -282,7 +282,7 @@ async function postClaim() {
     const status = response.status();
     const body = await response.text();
     const toast = parseToast(body);
-    const onPanel = hostIs(response.url(), 'panel.switched.cloud');
+    const onPanel = hostIs(response.url(), 'accounts.zaleris.com');
     last = { status, toast, onPanel };
     console.log(`Claim attempt ${attempt}/3: HTTP ${status}${toast ? ` (${toast})` : ''}`);
 
@@ -307,47 +307,8 @@ async function claimDailyStreak() {
     const before = await readState();
 
     if (!before.hasStreak) {
-      await screenshot('no-streak-card.png');
-      const dump = await page.evaluate(() => ({
-        url: location.href,
-        title: document.title,
-        cards: [...document.querySelectorAll('.ph-eco-card')].map((card) => card.innerText.replace(/\s+/g, ' ').slice(0, 160)),
-        text: document.body.innerText.replace(/\s+/g, ' ').slice(0, 1200),
-      }));
-      console.log(`DEBUG page: ${JSON.stringify(dump)}`);
-      await gotoWithRetry('https://accounts.zaleris.com/tokens');
-      await page.waitForTimeout(2500);
-      const altDump = await page.evaluate(() => ({
-        url: location.href,
-        title: document.title,
-        text: document.body.innerText.replace(/\s+/g, ' ').slice(0, 1500),
-      }));
-      console.log(`DEBUG alt page: ${JSON.stringify(altDump)}`);
-      const altDetails = await page.evaluate(() => ({
-        url: location.href,
-        links: [...document.querySelectorAll('a')].map((a) => ({
-          text: (a.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 40),
-          href: a.getAttribute('href'),
-        })).filter((x) => x.text || x.href).slice(0, 50),
-        forms: [...document.querySelectorAll('form')].map((f) => ({
-          action: f.getAttribute('action'),
-          method: f.getAttribute('method'),
-          inputs: [...f.querySelectorAll('input')].map((i) => ({
-            name: i.name,
-            type: i.type,
-            value: i.type === 'hidden' ? (i.name.includes('token') ? 'CSRF' : 'x') : (i.value || ''),
-          })),
-          text: (f.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 80),
-        })),
-        buttons: [...document.querySelectorAll('button')].map((b) => ({
-          text: (b.innerText || '').trim().slice(0, 30),
-          type: b.type,
-          cls: String(b.className).slice(0, 60),
-        })).slice(0, 40),
-        html: (document.querySelector('main')?.outerHTML || '').slice(0, 5000),
-      }));
-      console.log(`DEBUG alt details: ${JSON.stringify(altDetails)}`);
-      throw new Error('Daily streak card not found on the tokens page.');
+      console.log('[streak] daily streak card is gone from the tokens page; skipping.');
+      return { result: 'not-available', before };
     }
 
     console.log(`Balance: ${before.balance || 'unknown'}${before.saved ? ` (+${before.saved} saved)` : ''}`);
@@ -389,15 +350,15 @@ async function claimDailyStreak() {
 
 async function readProvider(provider) {
   const info = await page.evaluate((name) => {
-    const row = [...document.querySelectorAll('.ph-earn-row')].find((r) => {
-      const t = r.querySelector('.ph-eco-title')?.textContent.trim();
-      return t === name;
+    const row = [...document.querySelectorAll('.alloc-row')].find((r) => {
+      const label = (r.querySelector('.row-main')?.innerText || '').trim().split('\n')[0].trim();
+      return label === name;
     });
     if (!row) return null;
     const text = row.innerText;
     const m = text.match(/(\d+)\s+of\s+(\d+)\s+today/i);
     const tomorrow = /come back tomorrow/i.test(text);
-    const cta = row.querySelector('button[type="submit"], a');
+    const cta = row.querySelector('form[action*="/tokens/earn"] button[type="submit"], a.button, a');
     return {
       text: text.replace(/\s+/g, ' ').trim(),
       done: m ? Number(m[1]) : tomorrow ? -1 : 0,
@@ -420,7 +381,7 @@ function closeExtraPages(keep = new Set([page])) {
   for (const p of context.pages()) {
     if (p.isClosed() || keep.has(p)) continue;
     const url = p.url();
-    if (url.includes('panel.switched.cloud') || url.includes('linkvertise.com')) continue;
+    if (url.includes('accounts.zaleris.com') || url.includes('linkvertise.com')) continue;
     closed.push(url);
     p.close().catch(() => {});
   }
@@ -437,7 +398,7 @@ async function earnAdfocus() {
     console.log(`[adfocus] round ${round + 1}: ${before ? before.text : 'row missing'}`);
     if (!remaining) break;
 
-    const row = page.locator('.ph-earn-row').filter({ hasText: name }).first();
+    const row = page.locator('.alloc-row').filter({ hasText: name }).first();
     const form = row.locator('form[action*="/tokens/earn"]').first();
     if (!(await form.count())) {
       console.log('[adfocus] no earn form; stopping.');
@@ -508,7 +469,7 @@ async function earnCuty() {
     console.log(`[cuty] round ${round + 1}: ${before ? before.text : 'row missing'}`);
     if (!remaining) break;
 
-    const row = page.locator('.ph-earn-row').filter({ hasText: name }).first();
+    const row = page.locator('.alloc-row').filter({ hasText: name }).first();
     const form = row.locator('form[action*="/tokens/earn"]').first();
     if (!(await form.count())) {
       console.log('[cuty] no earn form; stopping.');
@@ -662,7 +623,7 @@ async function earnLinkvertise() {
 
     let flow = null;
     try {
-      const row = page.locator('.ph-earn-row').filter({ hasText: 'Linkvertise' }).first();
+      const row = page.locator('.alloc-row').filter({ hasText: 'Linkvertise' }).first();
       const [popup] = await Promise.all([
         context.waitForEvent('page', { timeout: 30000 }).catch(() => null),
         row.locator('a').first().click(),
@@ -820,7 +781,7 @@ async function earnLinkvertise() {
       }
       while (adNumber <= 3) {
         if (!flow || flow.isClosed()) {
-          let next = newestPage((p) => p !== page && p.url().includes('panel.switched.cloud'));
+          let next = newestPage((p) => p !== page && p.url().includes('accounts.zaleris.com'));
           if (next) {
             reachedPanel = true;
             flow = next;
@@ -909,7 +870,7 @@ async function earnLinkvertise() {
             }).map((e) => (e.innerText || '').trim()).filter(Boolean),
           })).catch(() => null);
           if (!state) continue;
-          if (state.url.includes('panel.switched.cloud')) {
+          if (state.url.includes('accounts.zaleris.com')) {
             reachedPanel = true;
             break;
           }
@@ -950,7 +911,7 @@ async function earnLinkvertise() {
             console.log(`[linkvertise] adopted new Linkvertise tab: ${adopted.url().slice(0, 100)}`);
             flow = adopted;
           } else {
-            const panelTab = newestPage((p) => p !== page && p.url().includes('panel.switched.cloud'));
+            const panelTab = newestPage((p) => p !== page && p.url().includes('accounts.zaleris.com'));
             if (panelTab) {
               reachedPanel = true;
               console.log('[linkvertise] new panel tab found after ad.');
@@ -1003,7 +964,7 @@ async function earnLinkvertise() {
           console.log(`[linkvertise] final +${i * 4}s ${finalState.text.slice(0, 160)}`);
           console.log(`[linkvertise] final buttons: ${JSON.stringify(finalState.btns.slice(-12))}`);
           console.log(`[linkvertise] final hrefs: ${JSON.stringify(finalState.hrefs.slice(-8).map((h) => h.slice(0, 110)))}`);
-          if (finalState.url.includes('panel.switched.cloud')) {
+          if (finalState.url.includes('accounts.zaleris.com')) {
             reachedPanel = true;
             break;
           }
@@ -1012,7 +973,7 @@ async function earnLinkvertise() {
             console.log(`[linkvertise] clicking final ${action}`);
             await clickText(flow, new RegExp(`^${action}$`, 'i'));
             await flow.waitForTimeout(7000);
-            const panelTab = newestPage((p) => p !== page && p.url().includes('panel.switched.cloud'));
+            const panelTab = newestPage((p) => p !== page && p.url().includes('accounts.zaleris.com'));
             if (panelTab) {
               console.log(`[linkvertise] panel tab after final click: ${panelTab.url().slice(0, 100)}`);
               await panelTab.waitForTimeout(2500).catch(() => {});
@@ -1021,7 +982,7 @@ async function earnLinkvertise() {
             }
             continue;
           }
-          const panelHref = finalState.hrefs.find((h) => h.includes('panel.switched.cloud'));
+          const panelHref = finalState.hrefs.find((h) => h.includes('accounts.zaleris.com'));
           if (panelHref) {
             console.log('[linkvertise] following panel href');
             await flow.goto(panelHref, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
