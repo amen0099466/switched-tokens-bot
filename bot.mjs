@@ -227,6 +227,64 @@ async function ensureTokensPage() {
   }
 }
 
+const PANEL_RUNTIME_URL = 'https://panel.switched.cloud/runtime';
+
+function parseRuntimeText(text) {
+  const span = text.match(/(\d+)\s+days?\s+(\d+)\s+hours?/i);
+  const until = text.match(/lasts until ([^\n.]+)/i);
+  const balancePart = text.split(/\bBalance\b/).pop() || '';
+  const balance = balancePart.match(/([\d.]+)\s+tokens?/i);
+  return {
+    span: span ? span[0].replace(/\s+/g, ' ') : '',
+    until: until ? until[1].trim() : '',
+    balance: balance ? Number(balance[1]) : null,
+  };
+}
+
+async function openRuntimePage() {
+  await gotoWithRetry(PANEL_RUNTIME_URL);
+  if (hostIs(page.url(), 'accounts.zaleris.com')) {
+    await page.waitForTimeout(3000);
+    await gotoWithRetry(PANEL_RUNTIME_URL);
+  }
+  await page.waitForFunction(
+    () => /Add runtime/i.test(document.body.innerText),
+    null,
+    { timeout: 30000 },
+  );
+}
+
+async function readRuntime() {
+  const text = await page.evaluate(() => document.body.innerText);
+  return parseRuntimeText(text);
+}
+
+async function addRuntime() {
+  await openRuntimePage();
+  const before = await readRuntime();
+  console.log(`[runtime] before: ${before.span} until ${before.until} | balance ${before.balance}`);
+  const spendable = Number.isFinite(before.balance) ? Math.floor(before.balance) : 0;
+  if (spendable < 1) {
+    console.log('[runtime] no token to spend; nothing added.');
+    console.log(`RESULT runtime: spent=0 until=${before.until} balance=${before.balance}`);
+    return { spent: 0, until: before.until, balance: before.balance };
+  }
+
+  await page.getByRole('button', { name: 'Add runtime', exact: true }).first().click();
+  const form = page.locator('form[action*="/vps/runtime"]');
+  const input = form.locator('input[name="tokens"]');
+  await input.waitFor({ state: 'visible', timeout: 15000 });
+  await input.fill(String(spendable));
+  await form.locator('button[type="submit"]').last().click();
+  await page.waitForTimeout(5000);
+
+  await openRuntimePage();
+  const after = await readRuntime();
+  console.log(`[runtime] after: ${after.span} until ${after.until} | balance ${after.balance}`);
+  console.log(`RESULT runtime: spent=${spendable} until=${after.until} balance=${after.balance}`);
+  return { spent: spendable, until: after.until, balance: after.balance };
+}
+
 async function readState() {
   const state = await page.evaluate(() => {
     const cards = [...document.querySelectorAll('.ph-eco-card')];
@@ -1052,6 +1110,10 @@ try {
   await ensureTokensPage();
   const finalState = await readState();
   console.log(`FINAL balance: ${finalState.balance}${finalState.saved ? ` (+${finalState.saved} saved)` : ''}`);
+
+  if (process.env.ADD_RUNTIME === '1') {
+    results.runtime = await addRuntime();
+  }
 } catch (error) {
   exitCode = 1;
   console.error(`ERROR: ${error.message}`);
