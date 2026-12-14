@@ -1114,7 +1114,13 @@ try {
   const spendRuntime = process.env.ADD_RUNTIME === '1'
     || (process.env.ADD_RUNTIME !== '0' && ENABLED.includes('streak'));
   if (spendRuntime) {
-    results.runtime = await addRuntime();
+    try {
+      results.runtime = await addRuntime();
+    } catch (error) {
+      console.log(`[runtime] failed: ${error.message.split('\n')[0]}`);
+      console.log('RESULT runtime: failed');
+      results.runtime = { spent: 0, error: error.message.split('\n')[0] };
+    }
   }
 } catch (error) {
   exitCode = 1;
