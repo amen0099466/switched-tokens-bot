@@ -240,6 +240,7 @@ async function readState() {
       saved: saved ? saved[1] : '',
       streak: streakCard?.innerText || '',
       hasStreak: Boolean(streakCard),
+      cardTitles: cards.map((card) => (card.querySelector('.ph-eco-title')?.textContent || '').trim()),
     };
   });
   const claimed = /come back tomorrow/i.test(state.streak) || /·\s*claimed/i.test(state.streak);
@@ -307,6 +308,21 @@ async function claimDailyStreak() {
 
     if (!before.hasStreak) {
       await screenshot('no-streak-card.png');
+      const dump = await page.evaluate(() => ({
+        url: location.href,
+        title: document.title,
+        cards: [...document.querySelectorAll('.ph-eco-card')].map((card) => card.innerText.replace(/\s+/g, ' ').slice(0, 160)),
+        text: document.body.innerText.replace(/\s+/g, ' ').slice(0, 1200),
+      }));
+      console.log(`DEBUG page: ${JSON.stringify(dump)}`);
+      await gotoWithRetry('https://accounts.zaleris.com/tokens');
+      await page.waitForTimeout(2500);
+      const altDump = await page.evaluate(() => ({
+        url: location.href,
+        title: document.title,
+        text: document.body.innerText.replace(/\s+/g, ' ').slice(0, 1500),
+      }));
+      console.log(`DEBUG alt page: ${JSON.stringify(altDump)}`);
       throw new Error('Daily streak card not found on the tokens page.');
     }
 
