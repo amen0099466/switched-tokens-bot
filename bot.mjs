@@ -1111,7 +1111,9 @@ try {
   const finalState = await readState();
   console.log(`FINAL balance: ${finalState.balance}${finalState.saved ? ` (+${finalState.saved} saved)` : ''}`);
 
-  if (process.env.ADD_RUNTIME === '1') {
+  const spendRuntime = process.env.ADD_RUNTIME === '1'
+    || (process.env.ADD_RUNTIME !== '0' && ENABLED.includes('streak'));
+  if (spendRuntime) {
     results.runtime = await addRuntime();
   }
 } catch (error) {
