@@ -65,3 +65,15 @@ SC_USERNAME='...' SC_PASSWORD='...' xvfb-run -a -s "-screen 0 1440x900x24" node 
 ```
 
 A display is required because the script launches a headed browser; on a desktop session `xvfb-run` can be omitted.
+
+## Automatic runtime top-up
+
+Runtime is the account clock that keeps the VPS alive. The panel never spends Cloud Tokens on its own, so `bot.mjs` now spends the whole balance after the claim pass.
+
+- It opens `https://panel.switched.cloud/runtime`, reads `Balance N tokens`, submits `floor(N)` through the `Add runtime` form (`POST /vps/runtime`, field `tokens`), then re-reads the page and logs both states.
+- Output: `RESULT runtime: spent=5 until=22 Dec, 15:38 balance=0.57`
+- Only the invocation whose `PROVIDERS` contains `streak` spends tokens, so the eight WARP workers never touch the balance.
+- Set `ADD_RUNTIME=0` to skip it, `ADD_RUNTIME=1` to run it on any invocation.
+- A failed top-up logs `RESULT runtime: failed` and does not fail the run, so no failure email is sent.
+
+The top-up history lives outside the repository, in `switched-runtime-ledger.md`, updated twice a day by a local automation: this fork's token has no `workflow` scope, so `.github/workflows/*` cannot be edited through the API and commits from the run are not available.
