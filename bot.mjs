@@ -323,6 +323,30 @@ async function claimDailyStreak() {
         text: document.body.innerText.replace(/\s+/g, ' ').slice(0, 1500),
       }));
       console.log(`DEBUG alt page: ${JSON.stringify(altDump)}`);
+      const altDetails = await page.evaluate(() => ({
+        url: location.href,
+        links: [...document.querySelectorAll('a')].map((a) => ({
+          text: (a.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 40),
+          href: a.getAttribute('href'),
+        })).filter((x) => x.text || x.href).slice(0, 50),
+        forms: [...document.querySelectorAll('form')].map((f) => ({
+          action: f.getAttribute('action'),
+          method: f.getAttribute('method'),
+          inputs: [...f.querySelectorAll('input')].map((i) => ({
+            name: i.name,
+            type: i.type,
+            value: i.type === 'hidden' ? (i.name.includes('token') ? 'CSRF' : 'x') : (i.value || ''),
+          })),
+          text: (f.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 80),
+        })),
+        buttons: [...document.querySelectorAll('button')].map((b) => ({
+          text: (b.innerText || '').trim().slice(0, 30),
+          type: b.type,
+          cls: String(b.className).slice(0, 60),
+        })).slice(0, 40),
+        html: (document.querySelector('main')?.outerHTML || '').slice(0, 5000),
+      }));
+      console.log(`DEBUG alt details: ${JSON.stringify(altDetails)}`);
       throw new Error('Daily streak card not found on the tokens page.');
     }
 
